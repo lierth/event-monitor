@@ -27,6 +27,7 @@
   --success: #189a58;
   --success-soft: #e4f6ec;
   --error: #d64545;
+  --error-fg: #ffffff;
   --error-soft: #fbe9e9;
   --warning: #b45309;
   --warning-soft: #fbf0df;
@@ -60,6 +61,7 @@
     --success: #6fd99b;
     --success-soft: #1e3a2b;
     --error: #f28b82;
+    --error-fg: #2b0f11;
     --error-soft: #45272a;
     --warning: #f2b544;
     --warning-soft: #3f3220;
@@ -91,6 +93,7 @@
   --success: #6fd99b;
   --success-soft: #1e3a2b;
   --error: #f28b82;
+  --error-fg: #2b0f11;
   --error-soft: #45272a;
   --warning: #f2b544;
   --warning-soft: #3f3220;
@@ -332,6 +335,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: var(--card-2);
 }
 
+.danger-button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--error);
+  color: var(--error-fg);
+  font-size: 12.5px;
+  font-weight: 560;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.danger-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
 .text-button {
   height: 26px;
   padding: 0 8px;
@@ -376,6 +398,55 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pill-badge.accent {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.update-pill {
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.update-pill:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.update-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+}
+
+.update-version {
+  font-size: 14px;
+  color: var(--fg-2);
+}
+
+.update-version strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.update-progress {
+  margin-top: 14px;
+}
+
+.progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pill);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width .15s var(--ease);
 }
 
 .pill-badge.success {
@@ -459,7 +530,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .event-row.archived-row {
-  grid-template-columns: 28px minmax(0, 1fr) 200px auto auto;
+  grid-template-columns: 28px minmax(0, 1fr) 200px auto;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: end;
 }
 
 .event-row:last-child {

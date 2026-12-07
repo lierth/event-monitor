@@ -57,6 +57,11 @@ func (a *appShell) buildTrayMenu() *mygo.Menu {
 		{Label: "全部暂停", Disabled: sum.ActiveCount == 0, Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.service.PauseAllEvents() }},
 		{Label: "全部恢复", Disabled: sum.PausedCount == 0 && sum.ErrorCount == 0, Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.service.ResumeAllEvents() }},
 		mygo.Separator(),
+		{Label: "检查更新…", Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.service.requestUpdateCheckFromTray()
+			a.showWindow()
+		}},
+		mygo.Separator(),
 		{Role: mygo.RoleQuit},
 	})
 }
@@ -153,8 +158,15 @@ func main() {
 		shell.policy = mygo.ActivationPolicyRegular
 	}
 	mygo.App.SetActivationPolicy(shell.policy)
+	service.appVersion = mygo.App.Version()
 	service.openPath = func(path string) error {
 		return mygo.Shell.OpenPath(path)
+	}
+	service.openExternal = func(u string) error {
+		return mygo.Shell.OpenExternal(u)
+	}
+	service.relaunchApp = func() {
+		mygo.App.Relaunch()
 	}
 	service.pickDirectory = func() (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{

@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -31,13 +32,23 @@ type MonitorService struct {
 	stopCh          chan struct{}
 	stopOnce        sync.Once
 	telegramAPIBase string
+	githubAPIBase   string
+	appVersion      string
+	bundlePath      string
+
+	updateMu            sync.Mutex
+	latestUpdate        *UpdateInfo
+	updateProgress      UpdateProgress
+	updateCheckPending  bool
 
 	// Desktop hooks wired by main.go (nil in headless tests).
 	onStateChange func()
 	openPath      func(path string) error
+	openExternal  func(url string) error
 	pickDirectory func() (string, error)
 	setLoginItem  func(enabled bool) error
 	notifyDesktop func(title, body string)
+	relaunchApp   func()
 }
 
 func newMonitorService() (*MonitorService, error) {
@@ -96,6 +107,7 @@ func newMonitorServiceWithDir(dataDir string) (*MonitorService, error) {
 		deliveryActive: map[string]bool{},
 		sem:            make(chan struct{}, maxConc),
 		stopCh:         make(chan struct{}),
+		updateProgress: UpdateProgress{Stage: "idle"},
 	}, nil
 }
 
@@ -531,6 +543,40 @@ func (s *MonitorService) RestoreEvent(id string) (Event, error) {
 	return event, nil
 }
 
+func (s *MonitorService) DeleteEvent(id string) error {
+	s.mu.Lock()
+	event, ok := s.events[id]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("事件不存在")
+	}
+	if event.Status != StatusArchived {
+		s.mu.Unlock()
+		return errors.New("仅已归档的事件支持彻底删除，请先归档")
+	}
+	if s.running[id] {
+		s.mu.Unlock()
+		return errors.New("事件正在运行，暂时无法删除")
+	}
+	delete(s.events, id)
+	s.mu.Unlock()
+
+	if err := s.store.DeleteEvent(context.Background(), id); err != nil {
+		return err
+	}
+
+	// Clean up managed event package directory and logs directory safely.
+	if pkgDir, err := safeJoin(filepath.Join(s.dataDir, "events"), id); err == nil {
+		_ = os.RemoveAll(pkgDir)
+	}
+	if logDir, err := safeJoin(s.logsDir, id); err == nil {
+		_ = os.RemoveAll(logDir)
+	}
+
+	s.emitStateChange()
+	return nil
+}
+
 func (s *MonitorService) RunEvent(id string) error {
 	s.mu.Lock()
 	event, ok := s.events[id]
@@ -945,6 +991,272 @@ func (s *MonitorService) attemptDelivery(d DeliveryRecord) {
 		}
 	}
 	_ = s.store.SaveDelivery(context.Background(), d)
+}
+
+// ---- Updates API ----
+
+func (s *MonitorService) GetAppVersion() string {
+	return currentAppVersion(s.appVersion)
+}
+
+func (s *MonitorService) requestUpdateCheckFromTray() {
+	s.updateMu.Lock()
+	s.updateCheckPending = true
+	s.updateMu.Unlock()
+}
+
+func (s *MonitorService) ConsumeUpdateCheckRequest() bool {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	if !s.updateCheckPending {
+		return false
+	}
+	s.updateCheckPending = false
+	return true
+}
+
+func (s *MonitorService) GetUpdateProgress() UpdateProgress {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	return s.updateProgress
+}
+
+func (s *MonitorService) setUpdateProgress(p UpdateProgress) {
+	s.updateMu.Lock()
+	s.updateProgress = p
+	s.updateMu.Unlock()
+}
+
+func (s *MonitorService) resolveBundlePath() (string, bool) {
+	if strings.TrimSpace(s.bundlePath) != "" {
+		return s.bundlePath, true
+	}
+	return currentAppBundlePath()
+}
+
+func (s *MonitorService) CheckForUpdate() (UpdateInfo, error) {
+	s.mu.Lock()
+	settings := s.settings
+	apiBase := s.githubAPIBase
+	s.mu.Unlock()
+
+	curVer := s.GetAppVersion()
+	client, err := buildHTTPClient(settings, 15*time.Second)
+	if err != nil {
+		return UpdateInfo{}, err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	rel, err := fetchLatestGitHubRelease(ctx, client, apiBase, githubRepoSlug)
+	if err != nil {
+		return UpdateInfo{}, err
+	}
+
+	latestVer := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	if latestVer == "" {
+		latestVer = strings.TrimSpace(rel.Name)
+	}
+	hasUpdate := latestVer != "" && compareSemver(curVer, latestVer) < 0
+
+	zipAsset, sumsAsset := selectMacOSZipAsset(rel.Assets, runtime.GOARCH)
+	info := UpdateInfo{
+		CurrentVersion: curVer,
+		LatestVersion:  latestVer,
+		HasUpdate:      hasUpdate,
+		ReleaseName:    rel.Name,
+		ReleaseNotes:   strings.TrimSpace(rel.Body),
+		ReleaseURL:     rel.HTMLURL,
+		PublishedAt:    rel.PublishedAt,
+	}
+	if info.ReleaseName == "" {
+		info.ReleaseName = rel.TagName
+	}
+	if info.ReleaseURL == "" {
+		info.ReleaseURL = "https://github.com/" + githubRepoSlug + "/releases"
+	}
+	if zipAsset != nil {
+		info.AssetName = zipAsset.Name
+		info.DownloadURL = zipAsset.BrowserDownloadURL
+		info.AssetSize = zipAsset.Size
+	}
+	if sumsAsset != nil {
+		info.SumsURL = sumsAsset.BrowserDownloadURL
+	}
+
+	bundlePath, inBundle := s.resolveBundlePath()
+	switch {
+	case !hasUpdate:
+		info.CanAutoInstall = false
+	case info.DownloadURL == "":
+		info.CanAutoInstall = false
+		info.CannotInstallReason = "该版本 Release 未附带适用于当前 macOS 架构的 .zip 安装包，请前往浏览器下载"
+	case !inBundle:
+		info.CanAutoInstall = false
+		info.CannotInstallReason = "当前处于开发模式运行（非 .app 应用包），请前往浏览器下载安装"
+	case !canWriteBundleParent(bundlePath):
+		info.CanAutoInstall = false
+		info.CannotInstallReason = "应用所在目录无写入权限，请前往浏览器手动下载替换"
+	default:
+		info.CanAutoInstall = true
+	}
+
+	s.updateMu.Lock()
+	copied := info
+	s.latestUpdate = &copied
+	s.updateMu.Unlock()
+
+	return info, nil
+}
+
+func (s *MonitorService) InstallUpdate() error {
+	s.updateMu.Lock()
+	if s.updateProgress.Stage == "downloading" || s.updateProgress.Stage == "verifying" || s.updateProgress.Stage == "installing" {
+		s.updateMu.Unlock()
+		return errors.New("正在下载或安装更新，请稍候")
+	}
+	cached := s.latestUpdate
+	s.updateMu.Unlock()
+
+	var info UpdateInfo
+	if cached != nil && cached.HasUpdate && cached.DownloadURL != "" {
+		info = *cached
+	} else {
+		var err error
+		info, err = s.CheckForUpdate()
+		if err != nil {
+			s.setUpdateProgress(UpdateProgress{Stage: "error", Error: err.Error(), Message: "检查更新失败"})
+			return err
+		}
+	}
+	if !info.HasUpdate {
+		return errors.New("当前已是最新版本")
+	}
+	if !info.CanAutoInstall {
+		if info.CannotInstallReason != "" {
+			return errors.New(info.CannotInstallReason)
+		}
+		return errors.New("当前环境不支持一键安装，请前往浏览器下载")
+	}
+	bundlePath, ok := s.resolveBundlePath()
+	if !ok {
+		return errors.New("未找到当前运行的 .app 应用包")
+	}
+
+	s.mu.Lock()
+	settings := s.settings
+	relaunch := s.relaunchApp
+	s.mu.Unlock()
+
+	client, err := buildHTTPClient(settings, 10*time.Minute)
+	if err != nil {
+		s.setUpdateProgress(UpdateProgress{Stage: "error", Error: err.Error(), Message: "网络客户端初始化失败"})
+		return err
+	}
+
+	tmpDir, err := os.MkdirTemp("", "event-monitor-dl-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	zipPath := filepath.Join(tmpDir, info.AssetName)
+	s.setUpdateProgress(UpdateProgress{
+		Stage:      "downloading",
+		Percent:    0,
+		TotalBytes: info.AssetSize,
+		Message:    fmt.Sprintf("正在下载 v%s…", info.LatestVersion),
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	actualSHA, err := downloadFileWithSHA256(ctx, client, info.DownloadURL, zipPath, info.AssetSize, func(done, total int64) {
+		pct := 0
+		if total > 0 {
+			pct = int(done * 100 / total)
+			if pct > 100 {
+				pct = 100
+			}
+		}
+		s.setUpdateProgress(UpdateProgress{
+			Stage:           "downloading",
+			Percent:         pct,
+			DownloadedBytes: done,
+			TotalBytes:      total,
+			Message:         fmt.Sprintf("正在下载 v%s…", info.LatestVersion),
+		})
+	})
+	if err != nil {
+		s.setUpdateProgress(UpdateProgress{Stage: "error", Error: err.Error(), Message: "下载失败"})
+		return err
+	}
+
+	if info.SumsURL != "" {
+		s.setUpdateProgress(UpdateProgress{
+			Stage:   "verifying",
+			Percent: 100,
+			Message: "正在校验 SHA-256 完整性…",
+		})
+		expectedSHA, err := fetchExpectedSHA256(ctx, client, info.SumsURL, info.AssetName)
+		if err != nil {
+			s.setUpdateProgress(UpdateProgress{Stage: "error", Error: err.Error(), Message: "校验文件下载失败"})
+			return err
+		}
+		if expectedSHA != "" && !strings.EqualFold(expectedSHA, actualSHA) {
+			err := errors.New("更新包 SHA-256 校验不匹配，已中止安装")
+			s.setUpdateProgress(UpdateProgress{Stage: "error", Error: err.Error(), Message: "完整性校验失败"})
+			return err
+		}
+	}
+
+	s.setUpdateProgress(UpdateProgress{
+		Stage:   "installing",
+		Percent: 100,
+		Message: "正在解压并替换应用…",
+	})
+	if err := installAppBundleFromZip(zipPath, bundlePath); err != nil {
+		s.setUpdateProgress(UpdateProgress{Stage: "error", Error: err.Error(), Message: "安装失败"})
+		return err
+	}
+
+	s.setUpdateProgress(UpdateProgress{
+		Stage:   "restarting",
+		Percent: 100,
+		Message: fmt.Sprintf("已更新至 v%s，正在重启应用…", info.LatestVersion),
+	})
+
+	if relaunch != nil {
+		go func() {
+			time.Sleep(600 * time.Millisecond)
+			relaunch()
+		}()
+	} else {
+		s.setUpdateProgress(UpdateProgress{
+			Stage:   "done",
+			Percent: 100,
+			Message: fmt.Sprintf("已更新至 v%s，请重启应用生效", info.LatestVersion),
+		})
+	}
+	return nil
+}
+
+func (s *MonitorService) OpenReleaseURL(rawURL string) error {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		rawURL = "https://github.com/" + githubRepoSlug + "/releases"
+	}
+	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
+		return errors.New("无效的链接地址")
+	}
+	s.mu.Lock()
+	opener := s.openExternal
+	s.mu.Unlock()
+	if opener == nil {
+		return errors.New("当前环境不支持打开外部浏览器")
+	}
+	return opener(rawURL)
 }
 
 // ---- Helpers ----

@@ -28,6 +28,7 @@ export interface AppSettings {
   barkLevel: string;
   barkGroup: string;
   systemNotify: boolean;
+  autoCheckUpdates: boolean;
 }
 
 /** DeliveryRecord tracks one notification attempt for one channel. */
@@ -165,21 +166,56 @@ export interface TraySummary {
   pausedCount: number;
 }
 
+/** UpdateInfo describes the result of checking GitHub Releases for a newer version. */
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseName: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  publishedAt: string;
+  assetName: string;
+  downloadUrl: string;
+  assetSize: number;
+  sumsUrl: string;
+  canAutoInstall: boolean;
+  cannotInstallReason: string;
+}
+
+/** UpdateProgress reports live progress during one-click download and installation. */
+export interface UpdateProgress {
+  /** "idle" | "checking" | "downloading" | "verifying" | "installing" | "restarting" | "done" | "error" */
+  stage: string;
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  message: string;
+  error: string;
+}
+
 // ---- Services ----
 
 /** MonitorService is the core backend service bound to the Svelte UI via MyGo. */
 export const MonitorService = {
   archiveEvent: bind<[string], void>("MonitorService.ArchiveEvent", (id: string) => [id]),
+  checkForUpdate: bind<[], UpdateInfo>("MonitorService.CheckForUpdate", () => []),
+  consumeUpdateCheckRequest: bind<[], boolean>("MonitorService.ConsumeUpdateCheckRequest", () => []),
+  deleteEvent: bind<[string], void>("MonitorService.DeleteEvent", (id: string) => [id]),
   exportEventPackage: bind<[string], ExportResult>("MonitorService.ExportEventPackage", (id: string) => [id]),
+  getAppVersion: bind<[], string>("MonitorService.GetAppVersion", () => []),
   getSettings: bind<[], AppSettings>("MonitorService.GetSettings", () => []),
   getSummary: bind<[], TraySummary>("MonitorService.GetSummary", () => []),
+  getUpdateProgress: bind<[], UpdateProgress>("MonitorService.GetUpdateProgress", () => []),
   importDirectory: bind<[string], Event>("MonitorService.ImportDirectory", (dirPath: string) => [dirPath]),
   importPackage: bind<[string, string], Event>("MonitorService.ImportPackage", (fileName: string, contentBase64: string) => [fileName, contentBase64]),
   importScript: bind<[string, string], Event>("MonitorService.ImportScript", (fileName: string, contentBase64: string) => [fileName, contentBase64]),
+  installUpdate: bind<[], void>("MonitorService.InstallUpdate", () => []),
   listDeliveries: bind<[string], DeliveryRecord[]>("MonitorService.ListDeliveries", (eventID: string) => [eventID]),
   listEvents: bind<[], Event[]>("MonitorService.ListEvents", () => []),
   listRuns: bind<[string], RunRecord[]>("MonitorService.ListRuns", (eventID: string) => [eventID]),
   openEventFolder: bind<[string], void>("MonitorService.OpenEventFolder", (id: string) => [id]),
+  openReleaseURL: bind<[string], void>("MonitorService.OpenReleaseURL", (rawURL: string) => [rawURL]),
   pauseAllEvents: bind<[], void>("MonitorService.PauseAllEvents", () => []),
   pickAndImportDirectory: bind<[], Event>("MonitorService.PickAndImportDirectory", () => []),
   restoreEvent: bind<[string], Event>("MonitorService.RestoreEvent", (id: string) => [id]),

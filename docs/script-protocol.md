@@ -85,3 +85,19 @@ my-event/
 - 超时后应用会终止整个子进程组，防止子进程残留。
 - 同一事件不会重叠并发执行；全局并发数可在「设置」中配置。
 - 配置的 Telegram Token、Bark Key 和代理密码会在写入运行日志和错误摘要前自动脱敏，导出事件包时也不会包含任何配置或密钥。
+
+## 打包事件包
+
+使用项目自带的打包工具 [scripts/pack-monitor.sh](../scripts/pack-monitor.sh) 校验 `manifest.json`、保留入口执行权限并打包成可直接导入 Event Monitor 的 `.zip`：
+
+```bash
+# 打包单个事件目录（默认输出到 monitors/dist/）
+bun run pack:monitor monitors/my-monitor
+
+# 先试运行校验脚本输出协议，再打包
+./scripts/pack-monitor.sh --test examples/hello-monitor --out build/monitors
+
+# 一键打包 monitors/ 下所有事件包
+./scripts/pack-monitor.sh --all
+```
+

@@ -3,13 +3,18 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -266,6 +271,27 @@ func TestRestartPersistenceArchiveAndNoConcurrentOverlap(t *testing.T) {
 	if err != nil || restored.Status != StatusPaused {
 		t.Fatalf("restore failed: %+v err=%v", restored, err)
 	}
+
+	// Delete rejects non-archived events, then deletes archived event & disk files cleanly.
+	if err := svc2.DeleteEvent(ev.ID); err == nil {
+		t.Fatal("deleting non-archived event must fail")
+	}
+	if err := svc2.ArchiveEvent(ev.ID); err != nil {
+		t.Fatal(err)
+	}
+	pkgDir := restored.PackageDir
+	if err := svc2.DeleteEvent(ev.ID); err != nil {
+		t.Fatalf("DeleteEvent archived failed: %v", err)
+	}
+	if len(svc2.ListEvents()) != 0 {
+		t.Fatal("deleted event still listed")
+	}
+	if len(svc2.ListRuns(ev.ID)) != 0 {
+		t.Fatal("deleted event runs should be cascaded")
+	}
+	if _, err := os.Stat(pkgDir); !os.IsNotExist(err) {
+		t.Fatalf("deleted event directory should be removed: %v", err)
+	}
 }
 
 func TestNotificationsIndependentChannelsDedupAndRetry(t *testing.T) {
@@ -468,5 +494,173 @@ func TestShouldNotifyPolicies(t *testing.T) {
 	raw, _ := json.Marshal(scriptInput{EventID: "e", RunID: "r", Now: now.UTC().Format(time.RFC3339), PreviousState: json.RawMessage(`{}`), Config: json.RawMessage(`{}`)})
 	if !strings.Contains(string(raw), `"config":{}`) {
 		t.Fatalf("scriptInput missing config field: %s", string(raw))
+	}
+}
+
+func TestCompareSemverAndAssetSelection(t *testing.T) {
+	if compareSemver("0.1.0", "0.2.0") >= 0 {
+		t.Fatal("0.1.0 should be < 0.2.0")
+	}
+	if compareSemver("v0.2.0", "0.2.0") != 0 {
+		t.Fatal("v0.2.0 should equal 0.2.0")
+	}
+	if compareSemver("0.2.0-beta.1", "0.2.0") >= 0 {
+		t.Fatal("prerelease should be < release")
+	}
+	if compareSemver("1.0.0", "0.9.9") <= 0 {
+		t.Fatal("1.0.0 should be > 0.9.9")
+	}
+
+	assets := []githubAsset{
+		{Name: "event-monitor-0.2.0-amd64.zip", BrowserDownloadURL: "https://example.com/amd64.zip"},
+		{Name: "event-monitor-0.2.0-arm64.zip", BrowserDownloadURL: "https://example.com/arm64.zip"},
+		{Name: "event-monitor-0.2.0-arm64.dmg", BrowserDownloadURL: "https://example.com/arm64.dmg"},
+		{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://example.com/SHA256SUMS.txt"},
+	}
+	zipAsset, sumsAsset := selectMacOSZipAsset(assets, "arm64")
+	if zipAsset == nil || zipAsset.Name != "event-monitor-0.2.0-arm64.zip" {
+		t.Fatalf("expected arm64 zip, got %+v", zipAsset)
+	}
+	if sumsAsset == nil || sumsAsset.Name != "SHA256SUMS.txt" {
+		t.Fatalf("expected SHA256SUMS.txt, got %+v", sumsAsset)
+	}
+}
+
+func TestCheckForUpdateAndOneClickInstall(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS app bundle replacement test")
+	}
+	dir := t.TempDir()
+
+	// Create current installed fake app bundle.
+	currentApp := filepath.Join(dir, "Event Monitor.app")
+	if err := os.MkdirAll(filepath.Join(currentApp, "Contents", "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(currentApp, "Contents", "version.txt"), []byte("0.1.0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a valid ad-hoc signed v0.2.0 app bundle and zip it with ditto.
+	newStage := filepath.Join(dir, "new-stage")
+	newApp := filepath.Join(newStage, "Event Monitor.app")
+	if err := os.MkdirAll(filepath.Join(newApp, "Contents", "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Event Monitor</string>
+<key>CFBundleIdentifier</key><string>com.lierth.eventmonitor</string>
+<key>CFBundleName</key><string>Event Monitor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+</dict></plist>`
+	if err := os.WriteFile(filepath.Join(newApp, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newApp, "Contents", "MacOS", "Event Monitor"), []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newApp, "Contents", "version.txt"), []byte("0.2.0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("codesign", "--force", "--deep", "--sign", "-", newApp).CombinedOutput(); err != nil {
+		t.Fatalf("codesign fake app: %v %s", err, string(out))
+	}
+	zipName := fmt.Sprintf("event-monitor-0.2.0-%s.zip", runtime.GOARCH)
+	zipPath := filepath.Join(dir, zipName)
+	if out, err := exec.Command("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", newApp, zipPath).CombinedOutput(); err != nil {
+		t.Fatalf("ditto zip: %v %s", err, string(out))
+	}
+	zipBytes, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(zipBytes)
+	validHash := hex.EncodeToString(sum[:])
+
+	var badChecksum atomic.Bool
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/" + githubRepoSlug + "/releases/latest":
+			rel := githubRelease{
+				TagName:     "v0.2.0",
+				Name:        "Event Monitor v0.2.0",
+				Body:        "## 更新内容\n- 修复问题",
+				HTMLURL:     srv.URL + "/releases/v0.2.0",
+				PublishedAt: "2026-12-07T12:00:00Z",
+				Assets: []githubAsset{
+					{Name: zipName, Size: int64(len(zipBytes)), BrowserDownloadURL: srv.URL + "/download/" + zipName},
+					{Name: "SHA256SUMS.txt", BrowserDownloadURL: srv.URL + "/download/SHA256SUMS.txt"},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(rel)
+		case "/download/" + zipName:
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(zipBytes)))
+			_, _ = w.Write(zipBytes)
+		case "/download/SHA256SUMS.txt":
+			h := validHash
+			if badChecksum.Load() {
+				h = strings.Repeat("0", 64)
+			}
+			_, _ = fmt.Fprintf(w, "%s  %s\n", h, zipName)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	svc, err := newMonitorServiceWithDir(filepath.Join(dir, "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Shutdown()
+	cfg := svc.GetSettings()
+	cfg.ProxyMode = "off"
+	_, _ = svc.UpdateSettings(cfg)
+
+	svc.githubAPIBase = srv.URL
+	svc.appVersion = "0.1.0"
+	svc.bundlePath = currentApp
+
+	var relaunched atomic.Bool
+	svc.relaunchApp = func() { relaunched.Store(true) }
+
+	// 1) CheckForUpdate detects v0.2.0.
+	info, err := svc.CheckForUpdate()
+	if err != nil {
+		t.Fatalf("CheckForUpdate: %v", err)
+	}
+	if !info.HasUpdate || !info.CanAutoInstall || info.LatestVersion != "0.2.0" {
+		t.Fatalf("unexpected UpdateInfo: %+v", info)
+	}
+
+	// 2) Bad SHA-256 aborts installation and keeps v0.1.0 intact.
+	badChecksum.Store(true)
+	if err := svc.InstallUpdate(); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("expected SHA-256 mismatch error, got %v", err)
+	}
+	verBytes, _ := os.ReadFile(filepath.Join(currentApp, "Contents", "version.txt"))
+	if string(verBytes) != "0.1.0" {
+		t.Fatalf("failed checksum should not replace app, got %q", string(verBytes))
+	}
+
+	// 3) Valid SHA-256 replaces app bundle with v0.2.0 and triggers relaunch.
+	badChecksum.Store(false)
+	if err := svc.InstallUpdate(); err != nil {
+		t.Fatalf("InstallUpdate failed: %v", err)
+	}
+	verBytes, err = os.ReadFile(filepath.Join(currentApp, "Contents", "version.txt"))
+	if err != nil || string(verBytes) != "0.2.0" {
+		t.Fatalf("expected replaced app version 0.2.0, got %q err=%v", string(verBytes), err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !relaunched.Load() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !relaunched.Load() {
+		t.Fatal("expected relaunch callback after install")
 	}
 }

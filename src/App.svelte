@@ -3,11 +3,13 @@
   import EventDrawer from "./EventDrawer.svelte";
   import Icons from "./Icons.svelte";
   import SettingsDialog from "./SettingsDialog.svelte";
+  import UpdateDialog from "./UpdateDialog.svelte";
   import {
     MonitorService,
     type AppSettings,
     type Event,
     type TraySummary,
+    type UpdateInfo,
   } from "./mygo";
 
   let events: Event[] = [];
@@ -24,6 +26,11 @@
   let selectedId: string | null = null;
   let showSettings = false;
   let showImportModal = false;
+  let showUpdateDialog = false;
+  let updateAutoCheck = true;
+  let updateInfo: UpdateInfo | null = null;
+  let pendingDelete: Event | null = null;
+  let deleting = false;
   let trustConfirmed = false;
 
   let message = "";
@@ -52,7 +59,9 @@
     const timer = setInterval(refresh, 1500);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (showImportModal) showImportModal = false;
+        if (pendingDelete && !deleting) pendingDelete = null;
+        else if (showUpdateDialog) showUpdateDialog = false;
+        else if (showImportModal) showImportModal = false;
         else if (showSettings) showSettings = false;
         else if (selectedId) selectedId = null;
       }
@@ -70,6 +79,13 @@
       const cfg = await MonitorService.getSettings();
       settings = cfg;
       applyTheme(cfg.theme);
+      if (cfg.autoCheckUpdates) {
+        MonitorService.checkForUpdate()
+          .then((info) => {
+            updateInfo = info;
+          })
+          .catch(() => {});
+      }
     } catch {
       // Ignore transient startup error.
     }
@@ -77,15 +93,27 @@
 
   async function refresh() {
     try {
-      const [list, sum] = await Promise.all([
+      const [list, sum, trayCheck] = await Promise.all([
         MonitorService.listEvents(),
         MonitorService.getSummary(),
+        MonitorService.consumeUpdateCheckRequest(),
       ]);
       events = list || [];
       summary = sum;
+      if (trayCheck) {
+        openUpdateDialog(true);
+      }
     } catch (err) {
       setToast(String(err), true);
     }
+  }
+
+  function openUpdateDialog(forceCheck = false) {
+    if (forceCheck) {
+      updateInfo = null;
+    }
+    updateAutoCheck = forceCheck || !updateInfo;
+    showUpdateDialog = true;
   }
 
   function setToast(text: string, isErr = false) {
@@ -185,6 +213,25 @@
     }
   }
 
+  async function confirmDelete() {
+    if (!pendingDelete || deleting) return;
+    const target = pendingDelete;
+    deleting = true;
+    try {
+      await MonitorService.deleteEvent(target.id);
+      if (selectedId === target.id) {
+        selectedId = null;
+      }
+      pendingDelete = null;
+      setToast(`已彻底删除「${target.name}」`);
+      await refresh();
+    } catch (error) {
+      setToast(String(error), true);
+    } finally {
+      deleting = false;
+    }
+  }
+
   function formatTime(value: string) {
     if (!value || value.startsWith("0001")) return "未运行";
     return new Date(value).toLocaleString([], {
@@ -242,6 +289,15 @@
     </nav>
 
     <div class="actions">
+      {#if updateInfo?.hasUpdate}
+        <button
+          class="pill-badge accent update-pill"
+          title="发现新版本，点击查看并一键更新"
+          on:click={() => openUpdateDialog(false)}
+        >
+          新版本 v{updateInfo.latestVersion}
+        </button>
+      {/if}
       <button class="icon-button" title="刷新" aria-label="刷新" on:click={refresh}>
         <Icons name="refresh" size={15} />
       </button>
@@ -368,8 +424,11 @@
               <span></span>
             </button>
           {:else}
-            <button class="text-button" on:click={() => (selectedId = event.id)}>查看</button>
-            <button class="secondary" on:click={() => restore(event)}>恢复</button>
+            <div class="row-actions">
+              <button class="text-button" on:click={() => (selectedId = event.id)}>查看</button>
+              <button class="secondary" on:click={() => restore(event)}>恢复</button>
+              <button class="text-button danger" on:click={() => (pendingDelete = event)}>删除</button>
+            </div>
           {/if}
         </article>
       {/each}
@@ -450,7 +509,48 @@
       setToast(e.detail);
       refresh();
     }}
+    on:requestDelete={(e) => {
+      pendingDelete = e.detail;
+    }}
   />
+{/if}
+
+{#if pendingDelete}
+  <div
+    class="backdrop modal-center"
+    role="presentation"
+    on:click={(e) => !deleting && e.currentTarget === e.target && (pendingDelete = null)}
+  >
+    <div class="dialog compact" role="dialog" aria-modal="true" aria-label="确认彻底删除">
+      <div class="pane-header">
+        <div>
+          <div class="section-label">危险操作</div>
+          <h2>彻底删除已归档事件？</h2>
+        </div>
+        <button class="icon-button" aria-label="关闭" disabled={deleting} on:click={() => (pendingDelete = null)}>
+          <Icons name="close" size={15} />
+        </button>
+      </div>
+      <div class="pane-body">
+        <div class="notice error">
+          <span class="notice-icon"><Icons name="alert" size={15} /></span>
+          <div class="notice-body">
+            确认要彻底删除「<strong>{pendingDelete.name}</strong>」吗？该事件的脚本副本、运行记录与通知历史会被永久清除，操作无法撤销。
+          </div>
+        </div>
+        <p class="hint">若后续仍可能使用，建议保留在「已归档」中或先导出事件包备份。</p>
+      </div>
+      <div class="pane-footer">
+        <span class="hint">仅删除应用内副本，不影响原始文件</span>
+        <div class="footer-group">
+          <button class="secondary" disabled={deleting} on:click={() => (pendingDelete = null)}>取消</button>
+          <button class="danger-button" disabled={deleting} on:click={confirmDelete}>
+            {deleting ? "删除中…" : "确认彻底删除"}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 {/if}
 
 {#if showSettings && settings}
@@ -461,5 +561,18 @@
       settings = e.detail;
       applyTheme(settings.theme);
     }}
+    on:checkUpdate={() => {
+      showSettings = false;
+      openUpdateDialog(true);
+    }}
+  />
+{/if}
+
+{#if showUpdateDialog}
+  <UpdateDialog
+    initialInfo={updateInfo}
+    autoCheck={updateAutoCheck}
+    on:close={() => (showUpdateDialog = false)}
+    on:checked={(e) => (updateInfo = e.detail)}
   />
 {/if}

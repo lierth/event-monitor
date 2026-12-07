@@ -14,6 +14,7 @@
   const dispatch = createEventDispatcher<{
     close: void;
     updated: string;
+    requestDelete: Event;
   }>();
 
   let tab: "config" | "runs" | "deliveries" = "config";
@@ -524,9 +525,16 @@
     </div>
 
     <div class="pane-footer">
-      <button class="text-button danger" on:click={archiveOrRestore}>
-        {event.status === "archived" ? "恢复事件" : "归档事件"}
-      </button>
+      <div class="footer-group">
+        <button class="text-button" class:danger={event.status !== "archived"} on:click={archiveOrRestore}>
+          {event.status === "archived" ? "恢复事件" : "归档事件"}
+        </button>
+        {#if event.status === "archived"}
+          <button class="text-button danger" on:click={() => dispatch("requestDelete", event)}>
+            彻底删除
+          </button>
+        {/if}
+      </div>
       <div class="footer-group">
         <button class="secondary" on:click={() => dispatch("close")}>关闭</button>
         {#if tab === "config"}

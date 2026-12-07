@@ -8,10 +8,12 @@
   const dispatch = createEventDispatcher<{
     close: void;
     saved: AppSettings;
+    checkUpdate: void;
   }>();
 
   let tab: "notify" | "proxy" | "general" = "notify";
   let form: AppSettings = { ...settings };
+  let appVersion = "0.2.0";
 
   let busy = false;
   let testingChannel = "";
@@ -19,7 +21,12 @@
   let isError = false;
 
   onMount(async () => {
-    form = { ...(await MonitorService.getSettings()) };
+    const [cfg, ver] = await Promise.all([
+      MonitorService.getSettings(),
+      MonitorService.getAppVersion(),
+    ]);
+    form = { ...cfg };
+    appVersion = ver;
   });
 
   function showMsg(text: string, err = false) {
@@ -263,6 +270,22 @@
               <label for="max-conc">全局最大并发</label>
               <input id="max-conc" type="number" min="1" max="32" bind:value={form.maxConcurrency} />
             </div>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="vault-bar-head">
+            <div>
+              <div class="section-label" style="margin-bottom: 3px">应用更新</div>
+              <p class="hint num">当前版本 v{appVersion} · 从 GitHub Releases 检查并一键更新</p>
+            </div>
+            <button class="secondary" on:click={() => dispatch("checkUpdate")}>
+              <Icons name="download" size={14} />
+              检查更新
+            </button>
+          </div>
+          <div class="field">
+            <label class="check-row"><input type="checkbox" bind:checked={form.autoCheckUpdates} /> 启动应用时自动检查新版本</label>
           </div>
         </div>
       {/if}

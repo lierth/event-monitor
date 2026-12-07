@@ -285,6 +285,11 @@ func (s *Store) LoadEvents(ctx context.Context) ([]Event, error) {
 	return events, nil
 }
 
+func (s *Store) DeleteEvent(ctx context.Context, id string) error {
+	_, err := s.db.Execute(ctx, `DELETE FROM events WHERE id = ?`, id)
+	return err
+}
+
 func (s *Store) InsertRun(ctx context.Context, run RunRecord) error {
 	_, err := s.db.Execute(ctx, `
 		INSERT INTO runs (

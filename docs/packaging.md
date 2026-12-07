@@ -51,3 +51,23 @@ build/
 | `--skip-tests` | 关闭 | 跳过 `go vet` 与 `go test -race` |
 | `--skip-dmg` | 关闭 | 跳过 `.dmg` 镜像制作 |
 | `--skip-zip` | 关闭 | 跳过 `.zip` 归档制作 |
+
+## 通过 GitHub Actions 自动发布 Release
+
+仓库内置了 [.github/workflows/release.yml](../.github/workflows/release.yml)，只要推送符合 `v*.*.*` 格式的标签，GitHub Actions 就会自动在 `macos-15` 上构建 Apple Silicon（`arm64`）与 Intel（`amd64`）双架构安装包并发布到 GitHub Releases：
+
+```bash
+# 1. 更新 mygo.config.ts 中的 version（可选，CI 也会按 tag 自动注入版本号）
+# 2. 打标签并推送
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Release 会自动附带以下文件，客户端的「检查更新 / 一键更新」会直接读取最新 Release：
+
+- `event-monitor-<version>-arm64.dmg` / `event-monitor-<version>-arm64.zip`
+- `event-monitor-<version>-amd64.dmg` / `event-monitor-<version>-amd64.zip`
+- `SHA256SUMS.txt`（客户端一键更新前自动校验完整性）
+
+也可以在 GitHub 仓库的 **Actions → Release → Run workflow** 中手动触发一次构建验证产物。
+

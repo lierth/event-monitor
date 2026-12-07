@@ -184,8 +184,9 @@ if [[ "${#ARTIFACTS[@]}" -gt 0 ]]; then
   (
     cd "$OUT_DIR"
     rm -f SHA256SUMS.txt
-    for file in "${ARTIFACTS[@]}"; do
-      shasum -a 256 "$(basename "$file")" >> SHA256SUMS.txt
+    shopt -s nullglob
+    for file in "event-monitor-${VERSION}-"*.zip "event-monitor-${VERSION}-"*.dmg; do
+      shasum -a 256 "$file" >> SHA256SUMS.txt
     done
   )
 fi

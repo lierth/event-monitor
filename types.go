@@ -129,6 +129,7 @@ type AppSettings struct {
 	BarkLevel         string `json:"barkLevel"` // "active" | "timeSensitive" | "passive"
 	BarkGroup         string `json:"barkGroup"`
 	SystemNotify      bool   `json:"systemNotify"`
+	AutoCheckUpdates  bool   `json:"autoCheckUpdates"`
 }
 
 func defaultAppSettings() AppSettings {
@@ -149,6 +150,7 @@ func defaultAppSettings() AppSettings {
 		BarkLevel:         "active",
 		BarkGroup:         "Event Monitor",
 		SystemNotify:      true,
+		AutoCheckUpdates:  true,
 	}
 }
 
@@ -179,4 +181,31 @@ type TraySummary struct {
 	MatchedCount int `json:"matchedCount"`
 	ErrorCount   int `json:"errorCount"`
 	PausedCount  int `json:"pausedCount"`
+}
+
+// UpdateInfo describes the result of checking GitHub Releases for a newer version.
+type UpdateInfo struct {
+	CurrentVersion      string `json:"currentVersion"`
+	LatestVersion       string `json:"latestVersion"`
+	HasUpdate           bool   `json:"hasUpdate"`
+	ReleaseName         string `json:"releaseName"`
+	ReleaseNotes        string `json:"releaseNotes"`
+	ReleaseURL          string `json:"releaseUrl"`
+	PublishedAt         string `json:"publishedAt"`
+	AssetName           string `json:"assetName"`
+	DownloadURL         string `json:"downloadUrl"`
+	AssetSize           int64  `json:"assetSize"`
+	SumsURL             string `json:"sumsUrl"`
+	CanAutoInstall      bool   `json:"canAutoInstall"`
+	CannotInstallReason string `json:"cannotInstallReason"`
+}
+
+// UpdateProgress reports live progress during one-click download and installation.
+type UpdateProgress struct {
+	Stage           string `json:"stage"` // "idle" | "checking" | "downloading" | "verifying" | "installing" | "restarting" | "done" | "error"
+	Percent         int    `json:"percent"`
+	DownloadedBytes int64  `json:"downloadedBytes"`
+	TotalBytes      int64  `json:"totalBytes"`
+	Message         string `json:"message"`
+	Error           string `json:"error"`
 }
