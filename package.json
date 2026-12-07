@@ -1,0 +1,30 @@
+{
+  "name": "event-monitor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "env -u GOROOT mygo dev",
+    "dev:ios": "env -u GOROOT mygo dev -platform ios",
+    "dev:android": "env -u GOROOT mygo dev -platform android",
+    "build": "env -u GOROOT mygo build",
+    "build:app": "env -u GOROOT mygo build -skip-dmg",
+    "package": "./scripts/package.sh",
+    "package:universal": "./scripts/package.sh --platform darwin/universal",
+    "generate": "env -u GOROOT mygo generate",
+    "test:go": "env -u GOROOT go test -race -v ./...",
+    "dev:web": "vite",
+    "build:web": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "mygo-runtime": "^0.11.1",
+    "svelte": "^5.60.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "mygo-cli": "^0.11.1",
+    "typescript": "^7",
+    "vite": "^8"
+  }
+}
