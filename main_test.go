@@ -664,3 +664,67 @@ func TestCheckForUpdateAndOneClickInstall(t *testing.T) {
 		t.Fatal("expected relaunch callback after install")
 	}
 }
+
+func TestResetStateReadRunLogAndTestWithConfig(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := newMonitorServiceWithDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Shutdown()
+
+	script := `#!/bin/sh
+input=$(cat)
+echo "stderr diagnostic line" >&2
+if echo "$input" | grep -q '"flag":true'; then
+  echo '{"status":"matched","summary":"flag matched","state":{"step":2},"data":{"url":"https://example.com"},"fingerprint":"fp-1"}'
+else
+  echo '{"status":"not_matched","summary":"flag off","state":{"step":1}}'
+fi
+`
+	ev, err := svc.ImportScript("cfg-test.sh", base64.StdEncoding.EncodeToString([]byte(script)))
+	if err != nil {
+		t.Fatalf("ImportScript: %v", err)
+	}
+
+	// TestEventScriptWithConfig uses unsaved config without mutating stored event.
+	res, err := svc.TestEventScriptWithConfig(ev.ID, `{"flag": true}`)
+	if err != nil {
+		t.Fatalf("TestEventScriptWithConfig: %v", err)
+	}
+	if res.Status != "matched" || res.Summary != "flag matched" {
+		t.Fatalf("expected matched with unsaved config, got %+v", res)
+	}
+	if _, err := svc.TestEventScriptWithConfig(ev.ID, `{bad json`); err == nil {
+		t.Fatal("expected error for invalid config json")
+	}
+
+	// Run the event so a run log and state are persisted.
+	if err := svc.RunEvent(ev.ID); err != nil {
+		t.Fatalf("RunEvent: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		runs := svc.ListRuns(ev.ID)
+		if len(runs) > 0 {
+			logText, err := svc.ReadRunLog(runs[0].ID)
+			if err != nil {
+				t.Fatalf("ReadRunLog: %v", err)
+			}
+			if !strings.Contains(logText, "stderr diagnostic line") {
+				t.Fatalf("expected stderr in full run log, got %q", logText)
+			}
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// ResetEventState clears persisted state & fingerprint.
+	resetEv, err := svc.ResetEventState(ev.ID)
+	if err != nil {
+		t.Fatalf("ResetEventState: %v", err)
+	}
+	if resetEv.LastStateJSON != "{}" || resetEv.LastDataJSON != "{}" || resetEv.LastFingerprint != "" {
+		t.Fatalf("expected state cleared, got %+v", resetEv)
+	}
+}

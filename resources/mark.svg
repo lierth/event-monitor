@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none">
-  <path d="M8.7 2.4C9.55 3.0 10.35 3.35 11.25 3.45C13.05 3.65 14.25 4.85 14.35 6.75C14.95 7.35 15.15 8.2 14.8 9.05L13.95 8.45C13.8 11.85 11.65 14.5 8.4 14.95L3.2 15.25L4.95 11.85C5.4 9.25 6.85 7.15 8.75 5.85L8.15 4.45L9.2 4.65L8.7 2.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="12.2" cy="6.05" r="0.98" fill="currentColor"/>
-  <path d="M6.35 12.2C8.3 11.6 9.9 10.5 11.05 9.05" stroke="currentColor" stroke-width="1.32" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
+  <path fill="currentColor" d="M 20.40 8.00 A 15.60 15.60 0 1 0 36.00 23.60 A 2.30 2.30 0 0 0 31.40 23.60 A 11.00 11.00 0 1 1 20.40 12.60 A 2.30 2.30 0 0 0 20.40 8.00 Z"/>
+  <path fill="currentColor" fill-rule="evenodd" d="M 20.40 17.30 A 6.30 6.30 0 1 0 20.40 29.90 A 6.30 6.30 0 1 0 20.40 17.30 Z M 20.40 21.30 A 2.30 2.30 0 1 1 20.40 25.90 A 2.30 2.30 0 1 1 20.40 21.30 Z"/>
+  <path fill="currentColor" d="M 25.60 21.02 L 35.91 10.71 L 33.29 8.09 L 22.98 18.40 Z"/>
+  <path fill="currentColor" d="M 34.60 4.80 A 4.60 4.60 0 1 0 34.60 14.00 A 4.60 4.60 0 1 0 34.60 4.80 Z"/>
 </svg>

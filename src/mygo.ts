@@ -218,6 +218,10 @@ export const MonitorService = {
   openReleaseURL: bind<[string], void>("MonitorService.OpenReleaseURL", (rawURL: string) => [rawURL]),
   pauseAllEvents: bind<[], void>("MonitorService.PauseAllEvents", () => []),
   pickAndImportDirectory: bind<[], Event>("MonitorService.PickAndImportDirectory", () => []),
+  /** ReadRunLog reads the saved, redacted full log file for a specific run record. */
+  readRunLog: bind<[string], string>("MonitorService.ReadRunLog", (runID: string) => [runID]),
+  /** ResetEventState clears persisted script state, cached data, fingerprint, and consecutive errors. */
+  resetEventState: bind<[string], Event>("MonitorService.ResetEventState", (id: string) => [id]),
   restoreEvent: bind<[string], Event>("MonitorService.RestoreEvent", (id: string) => [id]),
   resumeAllEvents: bind<[], void>("MonitorService.ResumeAllEvents", () => []),
   retryDelivery: bind<[string], void>("MonitorService.RetryDelivery", (deliveryID: string) => [deliveryID]),
@@ -226,6 +230,8 @@ export const MonitorService = {
   shutdown: bind<[], void>("MonitorService.Shutdown", () => []),
   /** TestEventScript executes the script once as a dry run without changing schedule, state, or notifications. */
   testEventScript: bind<[string], TestScriptResult>("MonitorService.TestEventScript", (id: string) => [id]),
+  /** TestEventScriptWithConfig executes a dry run using an optional unsaved config JSON override. */
+  testEventScriptWithConfig: bind<[string, string], TestScriptResult>("MonitorService.TestEventScriptWithConfig", (id: string, configJSON: string) => [id, configJSON]),
   testNotification: bind<[string], void>("MonitorService.TestNotification", (channel: string) => [channel]),
   updateEventSettings: bind<[string, ScheduleSettings], Event>("MonitorService.UpdateEventSettings", (id: string, settings: ScheduleSettings) => [id, settings]),
   updateSettings: bind<[AppSettings], AppSettings>("MonitorService.UpdateSettings", (next: AppSettings) => [next]),

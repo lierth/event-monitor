@@ -352,6 +352,34 @@ func (s *Store) ListRuns(ctx context.Context, eventID string, limit int) ([]RunR
 	return result, nil
 }
 
+func (s *Store) GetRun(ctx context.Context, runID string) (RunRecord, bool, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id, event_id, started_at, finished_at, status, exit_code,
+		       summary, error, stdout_excerpt, stderr_excerpt, log_path, duration_ms
+		FROM runs WHERE id = ? LIMIT 1`, runID)
+	if err != nil {
+		return RunRecord{}, false, err
+	}
+	if len(rows.Values) == 0 {
+		return RunRecord{}, false, nil
+	}
+	r := rows.Values[0]
+	return RunRecord{
+		ID:            asString(r[0]),
+		EventID:       asString(r[1]),
+		StartedAt:     parseTime(asString(r[2])),
+		FinishedAt:    parseTime(asString(r[3])),
+		Status:        asString(r[4]),
+		ExitCode:      int(asInt64(r[5])),
+		Summary:       asString(r[6]),
+		Error:         asString(r[7]),
+		StdoutExcerpt: asString(r[8]),
+		StderrExcerpt: asString(r[9]),
+		LogPath:       asString(r[10]),
+		DurationMs:    asInt64(r[11]),
+	}, true, nil
+}
+
 func (s *Store) SaveDelivery(ctx context.Context, d DeliveryRecord) error {
 	_, err := s.db.Execute(ctx, `
 		INSERT INTO deliveries (
@@ -370,6 +398,21 @@ func (s *Store) SaveDelivery(ctx context.Context, d DeliveryRecord) error {
 		formatTime(d.NextAttemptAt), d.LastError, d.PayloadJSON, formatTime(d.CreatedAt), formatTime(d.UpdatedAt),
 	)
 	return err
+}
+
+func (s *Store) GetDelivery(ctx context.Context, deliveryID string) (DeliveryRecord, bool, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id, run_id, event_id, channel, status, attempts, max_attempts,
+		       next_attempt_at, last_error, payload_json, created_at, updated_at
+		FROM deliveries WHERE id = ? LIMIT 1`, deliveryID)
+	if err != nil {
+		return DeliveryRecord{}, false, err
+	}
+	list := scanDeliveries(rows)
+	if len(list) == 0 {
+		return DeliveryRecord{}, false, nil
+	}
+	return list[0], true, nil
 }
 
 func (s *Store) ListDeliveries(ctx context.Context, eventID string, limit int) ([]DeliveryRecord, error) {

@@ -5,6 +5,7 @@
 
   export let initialInfo: UpdateInfo | null = null;
   export let autoCheck = true;
+  export let installing = false;
 
   const dispatch = createEventDispatcher<{
     close: void;
@@ -14,7 +15,6 @@
   let info: UpdateInfo | null = initialInfo;
   let currentVersion = initialInfo?.currentVersion || "";
   let checking = false;
-  let installing = false;
   let errorMsg = "";
   let progress: UpdateProgress = {
     stage: "idle",
@@ -125,11 +125,16 @@
 >
   <div class="dialog compact" role="dialog" aria-modal="true" aria-label="检查更新">
     <div class="pane-header">
-      <div>
-        <div class="section-label">Software Update</div>
+      <div class="pane-header-title">
         <h2>检查更新</h2>
       </div>
-      <button class="icon-button" title="关闭" aria-label="关闭" disabled={installing} on:click={() => dispatch("close")}>
+      <button
+        class="icon-button"
+        title="关闭 (Esc)"
+        aria-label="关闭"
+        disabled={installing}
+        on:click={() => dispatch("close")}
+      >
         <Icons name="close" size={15} />
       </button>
     </div>
@@ -137,13 +142,13 @@
     <div class="pane-body">
       {#if errorMsg}
         <div class="notice error selectable">
-          <span class="notice-icon"><Icons name="alert" size={14} /></span>
+          <span class="notice-icon"><Icons name="x" size={14} /></span>
           <div class="notice-body">{errorMsg}</div>
         </div>
       {/if}
 
       {#if checking}
-        <div class="notice neutral">
+        <div class="notice neutral" style="margin-bottom: 0;">
           <span class="notice-icon">
             <svg class="spinner-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <circle
@@ -152,13 +157,13 @@
                 cy="8"
                 r="5.5"
                 stroke="currentColor"
-                stroke-width="1.65"
+                stroke-width="1.5"
                 stroke-dasharray="22 12"
                 stroke-linecap="round"
               />
             </svg>
           </span>
-          <div class="notice-body">正在连接 GitHub Releases 检查最新版本…</div>
+          <div class="notice-body">正在检查最新版本…</div>
         </div>
       {:else if info}
         {#if info.hasUpdate}
@@ -168,16 +173,16 @@
                 v{info.currentVersion} → <strong>v{info.latestVersion}</strong>
               </div>
               <p class="hint num">
-                {#if info.publishedAt}发布于 {formatDate(info.publishedAt)}{/if}
-                {#if info.assetSize > 0} · 安装包 {formatBytes(info.assetSize)}{/if}
+                {#if info.publishedAt}{formatDate(info.publishedAt)}{/if}
+                {#if info.assetSize > 0} · {formatBytes(info.assetSize)}{/if}
               </p>
             </div>
-            <span class="pill-badge accent">发现新版本</span>
+            <span class="pill-badge accent">新版本</span>
           </div>
 
           {#if info.releaseNotes}
             <div class="field" style="margin-top: 12px;">
-              <span class="field-label">更新说明</span>
+              <span class="field-label">更新内容</span>
               <div class="code-box selectable" style="max-height: 180px;">{info.releaseNotes}</div>
             </div>
           {/if}
@@ -207,21 +212,21 @@
             </div>
           {/if}
         {:else}
-          <div class="notice success">
+          <div class="notice success" style="margin-bottom: 0;">
             <span class="notice-icon"><Icons name="check" size={14} /></span>
             <div class="notice-body">
-              当前已是最新版本（<span class="num">v{info.currentVersion}</span>）。
+              已是最新版本 <span class="num">v{info.currentVersion}</span>
             </div>
           </div>
         {/if}
       {:else}
-        <p class="hint num">当前版本：v{currentVersion || "0.2.0"}</p>
+        <p class="hint num">当前版本 v{currentVersion || "0.3.0"}</p>
       {/if}
     </div>
 
     <div class="pane-footer">
       <button class="text-button" disabled={checking || installing} on:click={openInBrowser}>
-        GitHub Releases
+        Releases
       </button>
       <div class="footer-group">
         {#if !info?.hasUpdate}
@@ -234,10 +239,10 @@
         {#if info?.hasUpdate && info.canAutoInstall}
           <button class="primary" disabled={installing} on:click={startInstall}>
             <Icons name="download" size={14} />
-            {installing ? "更新中…" : "一键更新并重启"}
+            {installing ? "更新中…" : "更新并重启"}
           </button>
         {:else if info?.hasUpdate}
-          <button class="primary" on:click={openInBrowser}>前往浏览器下载</button>
+          <button class="primary" on:click={openInBrowser}>浏览器下载</button>
         {/if}
       </div>
     </div>

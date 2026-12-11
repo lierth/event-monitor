@@ -486,7 +486,7 @@ func (s *MonitorService) ResumeAllEvents() error {
 	s.mu.Lock()
 	var changed []Event
 	for id, e := range s.events {
-		if e.Status == StatusPaused || e.Status == StatusErrorPaused {
+		if e.Status == StatusPaused || e.Status == StatusDraft || e.Status == StatusErrorPaused {
 			e.Status = StatusActive
 			e.ConsecutiveErrors = 0
 			e.NextRunAt = nextRun(e, now)
@@ -601,12 +601,23 @@ func (s *MonitorService) RunEvent(id string) error {
 
 // TestEventScript executes the script once as a dry run without changing schedule, state, or notifications.
 func (s *MonitorService) TestEventScript(id string) (TestScriptResult, error) {
+	return s.TestEventScriptWithConfig(id, "")
+}
+
+// TestEventScriptWithConfig executes a dry run using an optional unsaved config JSON override.
+func (s *MonitorService) TestEventScriptWithConfig(id, configJSON string) (TestScriptResult, error) {
 	s.mu.Lock()
 	event, ok := s.events[id]
 	settings := s.settings
 	s.mu.Unlock()
 	if !ok {
 		return TestScriptResult{}, errors.New("事件不存在")
+	}
+	if trimmed := strings.TrimSpace(configJSON); trimmed != "" {
+		if !json.Valid([]byte(trimmed)) {
+			return TestScriptResult{}, errors.New("事件 config 必须是有效的 JSON")
+		}
+		event.ConfigJSON = compactJSON(json.RawMessage(trimmed))
 	}
 	execOut := runEventScript(event, "test-"+randomID(), time.Now(), settings, "")
 	res := TestScriptResult{
@@ -625,6 +636,70 @@ func (s *MonitorService) TestEventScript(id string) (TestScriptResult, error) {
 		res.Error = execOut.Err.Error()
 	}
 	return res, nil
+}
+
+// ResetEventState clears persisted script state, cached data, fingerprint, and consecutive errors.
+func (s *MonitorService) ResetEventState(id string) (Event, error) {
+	s.mu.Lock()
+	event, ok := s.events[id]
+	if !ok {
+		s.mu.Unlock()
+		return Event{}, errors.New("事件不存在")
+	}
+	if s.running[id] {
+		s.mu.Unlock()
+		return Event{}, errors.New("事件正在运行，请稍后再重置状态")
+	}
+	event.ConsecutiveErrors = 0
+	event.LastError = ""
+	event.LastStateJSON = "{}"
+	event.LastDataJSON = "{}"
+	event.LastFingerprint = ""
+	event.LastNotifiedFingerprint = ""
+	event.LastNotifiedAt = time.Time{}
+	s.events[id] = event
+	s.mu.Unlock()
+
+	if err := s.store.SaveEvent(context.Background(), event); err != nil {
+		return Event{}, err
+	}
+	s.emitStateChange()
+	return event, nil
+}
+
+// ReadRunLog reads the saved, redacted full log file for a specific run record.
+func (s *MonitorService) ReadRunLog(runID string) (string, error) {
+	run, ok, err := s.store.GetRun(context.Background(), strings.TrimSpace(runID))
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errors.New("找不到该运行记录")
+	}
+	if strings.TrimSpace(run.LogPath) == "" {
+		return "", errors.New("本次运行没有保存完整日志文件")
+	}
+	absLogs, err := filepath.Abs(s.logsDir)
+	if err != nil {
+		return "", err
+	}
+	absPath, err := filepath.Abs(run.LogPath)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(absLogs, absPath)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return "", errors.New("日志路径无效")
+	}
+	data, err := os.ReadFile(absPath)
+	if err != nil {
+		return "", fmt.Errorf("读取日志文件失败: %w", err)
+	}
+	const maxLogViewBytes = 128 * 1024
+	if len(data) > maxLogViewBytes {
+		return string(data[:maxLogViewBytes]) + "\n…（日志过长，已截断显示前 128 KB）", nil
+	}
+	return string(data), nil
 }
 
 func (s *MonitorService) execute(event Event, manual bool) {
@@ -652,10 +727,11 @@ func (s *MonitorService) execute(event Event, manual bool) {
 	}
 
 	execOut := runEventScript(event, runID, started, settings, s.logsDir)
+retryLoop:
 	for attempt := 1; execOut.Err != nil && event.OnError == "retry" && attempt < maxRetries; attempt++ {
 		select {
 		case <-s.stopCh:
-			break
+			break retryLoop
 		case <-time.After(time.Duration(attempt) * time.Second):
 		}
 		execOut = runEventScript(event, runID, time.Now(), settings, s.logsDir)
@@ -895,24 +971,22 @@ func (s *MonitorService) TestNotification(channel string) error {
 }
 
 func (s *MonitorService) RetryDelivery(deliveryID string) error {
-	deliveries, err := s.store.ListDeliveries(context.Background(), "", 200)
+	d, ok, err := s.store.GetDelivery(context.Background(), strings.TrimSpace(deliveryID))
 	if err != nil {
 		return err
 	}
-	for _, d := range deliveries {
-		if d.ID == deliveryID {
-			d.Status = "pending"
-			d.Attempts = 0
-			d.NextAttemptAt = time.Now()
-			d.UpdatedAt = time.Now()
-			if err := s.store.SaveDelivery(context.Background(), d); err != nil {
-				return err
-			}
-			go s.attemptDelivery(d)
-			return nil
-		}
+	if !ok {
+		return errors.New("找不到该通知记录")
 	}
-	return errors.New("找不到该通知记录")
+	d.Status = "pending"
+	d.Attempts = 0
+	d.NextAttemptAt = time.Now()
+	d.UpdatedAt = time.Now()
+	if err := s.store.SaveDelivery(context.Background(), d); err != nil {
+		return err
+	}
+	go s.attemptDelivery(d)
+	return nil
 }
 
 func (s *MonitorService) dispatchChannel(ctx context.Context, channel string, payload notificationPayload) error {
