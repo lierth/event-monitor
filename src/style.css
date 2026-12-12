@@ -163,7 +163,7 @@ body {
   font-size: 11.5px;
 }
 
-.num {
+.num, input[type="number"] {
   font-variant-numeric: tabular-nums;
 }
 
@@ -341,11 +341,11 @@ textarea:focus-visible {
   transform: none;
 }
 
-.nav button:hover:not(.active) {
+.nav button:hover[aria-pressed="false"] {
   color: var(--fg);
 }
 
-.nav button.active {
+.nav button[aria-pressed="true"] {
   background: var(--thumb-bg);
   color: var(--fg);
   box-shadow: var(--thumb-shadow);
@@ -356,7 +356,7 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-.nav button.active .nav-count {
+.nav button[aria-pressed="true"] .nav-count {
   color: var(--ctl-fg);
 }
 
@@ -411,6 +411,7 @@ textarea:focus-visible {
 
 /* Buttons (three tiers + icon button) */
 .icon-button {
+  padding: 0;
   width: 26px;
   height: 26px;
   border-radius: 7px;
@@ -631,7 +632,11 @@ textarea:focus-visible {
   background: var(--card-2);
 }
 
-.kpi-tile.active {
+.kpi-tile:focus-visible {
+  outline-offset: -2px;
+}
+
+.kpi-tile[aria-pressed="true"] {
   background: var(--sel);
 }
 
@@ -654,27 +659,12 @@ textarea:focus-visible {
   color: var(--fg);
 }
 
-.kpi-tile.has-err .kpi-value {
+.kpi-value.err-text {
   color: var(--err);
 }
 
-.kpi-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--faint);
-}
-
-.kpi-dot.ok {
-  background: var(--ok);
-}
-
-.kpi-dot.accent {
-  background: var(--accent);
-}
-
-.kpi-dot.warn {
-  background: var(--warn);
+.kpi-label span {
+  display: grid;
 }
 
 /* Compact control bar (inline search + quick batch controls) */
@@ -863,6 +853,10 @@ textarea:focus-visible {
 }
 
 .event-entry {
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 10.5px;
   color: var(--ctl-fg);
   background: var(--pill);
@@ -955,6 +949,10 @@ textarea:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+.card.empty {
+  padding: clamp(64px, 14vh, 128px) 24px;
 }
 
 .empty-title {
@@ -1290,13 +1288,14 @@ textarea:focus-visible {
 /* Settings grouped list card (for toggle rows) */
 .setting-card {
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card-2);
+  border-radius: 12px;
+  background: var(--card);
+  margin-bottom: 16px;
   overflow: hidden;
 }
 
 .setting-row {
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 12px 8px 14px;
   display: flex;
   align-items: center;
@@ -1310,7 +1309,7 @@ textarea:focus-visible {
 }
 
 .setting-row-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--fg);
 }
@@ -1323,6 +1322,7 @@ textarea:focus-visible {
 
 /* Form controls */
 .field {
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: 5px;
@@ -1393,11 +1393,12 @@ textarea:focus-visible {
   align-items: center;
 }
 
-.secret-wrap input {
+.field .secret-wrap input[type] {
   padding-right: 30px;
 }
 
 .secret-eye {
+  padding: 0;
   position: absolute;
   right: 3px;
   width: 22px;
@@ -1416,7 +1417,7 @@ textarea:focus-visible {
 /* Native macOS pop-up button look for <select> */
 .field select {
   width: 100%;
-  height: 27px;
+  height: 25px;
   padding: 0 26px 0 9px;
   border-radius: 6px;
   border: 1px solid transparent;

@@ -220,7 +220,7 @@
           </div>
         {/if}
       {:else}
-        <p class="hint num">当前版本 v{currentVersion || "0.3.0"}</p>
+        <p class="hint num">当前版本 v{currentVersion || "0.4.0"}</p>
       {/if}
     </div>
 

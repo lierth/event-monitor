@@ -728,3 +728,33 @@ fi
 		t.Fatalf("expected state cleared, got %+v", resetEv)
 	}
 }
+
+func TestTrayMenuFollowsMonitorState(t *testing.T) {
+	service := &MonitorService{events: map[string]Event{}}
+	shell := &appShell{service: service}
+	for _, tc := range []struct {
+		status        string
+		pause, resume bool
+	}{
+		{"", false, false},
+		{StatusActive, true, false},
+		{StatusPaused, false, true},
+		{StatusErrorPaused, false, true},
+	} {
+		if tc.status != "" {
+			service.events["id"] = Event{ID: "id", Status: tc.status}
+		}
+		menu := shell.buildTrayMenu()
+		enabled := func(label string) bool {
+			for _, item := range menu.Items() {
+				if item.Label == label && !item.Disabled && item.Click != nil {
+					return true
+				}
+			}
+			return false
+		}
+		if !enabled("设置…") || !enabled("导入事件…") || enabled("全部暂停") != tc.pause || enabled("全部恢复") != tc.resume {
+			t.Fatalf("unexpected tray actions for status %q", tc.status)
+		}
+	}
+}

@@ -3,6 +3,10 @@
     | "logo"
     | "refresh"
     | "settings"
+    | "bell"
+    | "globe"
+    | "activity"
+    | "circle-check"
     | "plus"
     | "close"
     | "play"
@@ -59,14 +63,28 @@
     />
   </svg>
 {:else if name === "settings"}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linejoin="round" aria-hidden="true">
+    <path d="M10.4 2h3.2l.6 2.5 1.6.7L18 3.9l2.1 2.1-1.3 2.2.7 1.6 2.5.6v3.2l-2.5.6-.7 1.6 1.3 2.2-2.1 2.1-2.2-1.3-1.6.7-.6 2.5h-3.2l-.6-2.5-1.6-.7L6 20.1 3.9 18l1.3-2.2-.7-1.6-2.5-.6v-3.2l2.5-.6.7-1.6L3.9 6 6 3.9l2.2 1.3 1.6-.7Z" />
+    <circle cx="12" cy="12" r="3.4" />
+  </svg>
+{:else if name === "bell"}
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M8 2a4 4 0 0 0-4 4c0 3-1.5 3.5-1.5 5.2h11C13.5 9.5 12 9 12 6a4 4 0 0 0-4-4ZM6.5 13.4a1.8 1.8 0 0 0 3 0" />
+  </svg>
+{:else if name === "globe"}
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <circle cx="8" cy="8" r="6.2" />
+    <ellipse cx="8" cy="8" rx="2.7" ry="6.2" />
+    <path d="M2 8h12" />
+  </svg>
+{:else if name === "activity"}
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.5" />
-    <path
-      d="M8 2.1V3.3M8 12.7V13.9M2.1 8H3.3M12.7 8H13.9M3.83 3.83L4.68 4.68M11.32 11.32L12.17 12.17M12.17 3.83L11.32 4.68M4.68 11.32L3.83 12.17"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-    />
+    <path d="M1 8h3l2.2-5.8L10 14l2-6h3" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
+  </svg>
+{:else if name === "circle-check"}
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <circle cx="8" cy="8" r="5.9" />
+    <path d="m5.5 8 1.7 1.7 3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 {:else if name === "plus"}
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -178,7 +196,7 @@
 {:else if name === "archive"}
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path
-      d="M4.5 8H11.5"
+      d="M2 2.8h12v3H2zM3 5.8v7.4h10V5.8M6.5 8.5h3"
       stroke="currentColor"
       stroke-width="1.5"
       stroke-linecap="round"

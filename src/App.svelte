@@ -6,6 +6,7 @@
   import UpdateDialog from "./UpdateDialog.svelte";
   import {
     MonitorService,
+    events as appEvents,
     type AppSettings,
     type Event,
     type TraySummary,
@@ -20,6 +21,12 @@
     errorCount: 0,
     pausedCount: 0,
   };
+  const stats = [
+    { filter: "active", label: "监控中", icon: "eye", count: "activeCount" },
+    { filter: "running", label: "运行中", icon: "activity", count: "runningCount" },
+    { filter: "matched", label: "已匹配", icon: "circle-check", count: "matchedCount" },
+    { filter: "error", label: "异常", icon: "alert", count: "errorCount" },
+  ] as const;
   let settings: AppSettings | null = null;
 
   let view: "active" | "archived" = "active";
@@ -100,6 +107,12 @@
     refresh();
     loadMeta();
     const timer = setInterval(refresh, 1500);
+    const offTray = appEvents.trayAction.on((action) => {
+      if (showUpdateDialog || pendingDelete || showImportModal) return;
+      if (action === "settings") openSettings();
+      if (action === "import" && !showSettings) openImportModal();
+      if (action === "update") openUpdateDialog(true);
+    });
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
     const onSchemeChange = () => {
       if (!settings || settings.theme === "system") {
@@ -126,7 +139,7 @@
 
       if (mod && e.key === ",") {
         e.preventDefault();
-        openSettings("notify");
+        openSettings();
       } else if (mod && e.key.toLowerCase() === "r" && !inInput) {
         e.preventDefault();
         refresh();
@@ -137,6 +150,7 @@
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      offTray();
       clearInterval(timer);
       if (toastTimer) clearTimeout(toastTimer);
       mq?.removeEventListener?.("change", onSchemeChange);
@@ -163,22 +177,19 @@
 
   async function refresh() {
     try {
-      const [list, sum, trayCheck] = await Promise.all([
+      const [list, sum] = await Promise.all([
         MonitorService.listEvents(),
         MonitorService.getSummary(),
-        MonitorService.consumeUpdateCheckRequest(),
       ]);
       events = list || [];
       summary = sum;
-      if (trayCheck) {
-        openUpdateDialog(true);
-      }
     } catch (err) {
       setToast(String(err), true);
     }
   }
 
-  async function openSettings(tab: "notify" | "proxy" | "general" = "notify") {
+  async function openSettings(tab: "notify" | "proxy" | "general" = "general") {
+    if (showSettings || showImportModal || pendingDelete || showUpdateDialog) return;
     settingsTab = tab;
     if (!settings) {
       try {
@@ -472,15 +483,15 @@
       <span class="brand-mark" aria-hidden="true">
         <Icons name="logo" size={18} />
       </span>
-      Event Monitor
+      event monitor
     </div>
 
     <nav class="nav" aria-label="主导航">
-      <button class:active={view === "active"} on:click={() => switchView("active")}>
+      <button aria-pressed={view === "active"} on:click={() => switchView("active")}>
         监控中
         {#if activeEvents.length > 0}<span class="nav-count num">{activeEvents.length}</span>{/if}
       </button>
-      <button class:active={view === "archived"} on:click={() => switchView("archived")}>
+      <button aria-pressed={view === "archived"} on:click={() => switchView("archived")}>
         已归档
         {#if archivedEvents.length > 0}<span class="nav-count num">{archivedEvents.length}</span>{/if}
       </button>
@@ -498,16 +509,16 @@
         </button>
       {/if}
       <button class="icon-button" title="刷新 (⌘R)" aria-label="刷新" on:click={refresh}>
-        <Icons name="refresh" size={15} />
+        <Icons name="refresh" size={16} />
       </button>
       <button
         class="icon-button"
         class:active={showSettings}
         title="设置 (⌘,)"
         aria-label="设置"
-        on:click={() => openSettings("notify")}
+        on:click={() => openSettings()}
       >
-        <Icons name="settings" size={15} />
+        <Icons name="settings" size={16} />
       </button>
       <button class="primary" title="导入事件 (⌘I)" on:click={() => openImportModal()}>
         <Icons name="plus" size={14} />
@@ -520,55 +531,22 @@
 <main class="shell">
   {#if view === "active"}
     <section class="kpi-grid" aria-label="监控状态统计">
-      <button
-        class="kpi-tile"
-        class:active={statusFilter === "active"}
-        on:click={() => toggleFilter("active")}
-      >
-        <span class="kpi-label">
-          监控中
-          <span class="kpi-dot" class:ok={summary.activeCount > 0}></span>
-        </span>
-        <span class="kpi-value num">{summary.activeCount}</span>
-      </button>
-      <button
-        class="kpi-tile"
-        class:active={statusFilter === "running"}
-        on:click={() => toggleFilter("running")}
-      >
-        <span class="kpi-label">
-          运行中
-          <span class="kpi-dot" class:accent={summary.runningCount > 0}></span>
-        </span>
-        <span class="kpi-value num">{summary.runningCount}</span>
-      </button>
-      <button
-        class="kpi-tile"
-        class:active={statusFilter === "matched"}
-        on:click={() => toggleFilter("matched")}
-      >
-        <span class="kpi-label">
-          已匹配
-          <span class="kpi-dot" class:accent={summary.matchedCount > 0}></span>
-        </span>
-        <span class="kpi-value num">{summary.matchedCount}</span>
-      </button>
-      <button
-        class="kpi-tile"
-        class:active={statusFilter === "error"}
-        class:has-err={summary.errorCount > 0}
-        on:click={() => toggleFilter("error")}
-      >
-        <span class="kpi-label">
-          异常
-          {#if summary.errorCount > 0}
-            <span class="err-text" aria-hidden="true"><Icons name="x" size={12} /></span>
-          {:else}
-            <span class="kpi-dot"></span>
-          {/if}
-        </span>
-        <span class="kpi-value num">{summary.errorCount}</span>
-      </button>
+      {#each stats as stat}
+        {@const failed = stat.filter === "error" && summary.errorCount > 0}
+        <button
+          class="kpi-tile"
+          aria-pressed={statusFilter === stat.filter}
+          on:click={() => toggleFilter(stat.filter)}
+        >
+          <span class="kpi-label">
+            {stat.label}
+            <span class:err-text={failed}><Icons name={failed ? "x" : stat.icon} size={15} /></span>
+          </span>
+          <span class="kpi-value num" class:err-text={failed}>
+            {summary[stat.count]}
+          </span>
+        </button>
+      {/each}
     </section>
   {/if}
 
@@ -640,13 +618,13 @@
         </button>
       {:else if view === "active"}
         <p class="empty-title">还没有监控事件</p>
-        <p class="empty-hint">拖入脚本或 .zip 事件包，按计划检查并在匹配时通知。</p>
+        <p class="empty-hint">将脚本或 .zip 事件包拖到这里，开始监控</p>
         <button class="secondary" on:click={() => openImportModal()}>
           <Icons name="plus" size={14} />
           导入事件
         </button>
       {:else}
-        <p class="empty-title">没有归档事件</p>
+        <p class="empty-title">暂无归档事件</p>
       {/if}
     </section>
   {:else}
@@ -919,10 +897,8 @@
     on:saved={(e) => {
       settings = e.detail;
       applyTheme(settings.theme);
-      setToast("设置已保存");
     }}
     on:checkUpdate={() => {
-      closeSettings();
       openUpdateDialog(true);
     }}
   />

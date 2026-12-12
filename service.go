@@ -39,7 +39,6 @@ type MonitorService struct {
 	updateMu            sync.Mutex
 	latestUpdate        *UpdateInfo
 	updateProgress      UpdateProgress
-	updateCheckPending  bool
 
 	// Desktop hooks wired by main.go (nil in headless tests).
 	onStateChange func()
@@ -1071,22 +1070,6 @@ func (s *MonitorService) attemptDelivery(d DeliveryRecord) {
 
 func (s *MonitorService) GetAppVersion() string {
 	return currentAppVersion(s.appVersion)
-}
-
-func (s *MonitorService) requestUpdateCheckFromTray() {
-	s.updateMu.Lock()
-	s.updateCheckPending = true
-	s.updateMu.Unlock()
-}
-
-func (s *MonitorService) ConsumeUpdateCheckRequest() bool {
-	s.updateMu.Lock()
-	defer s.updateMu.Unlock()
-	if !s.updateCheckPending {
-		return false
-	}
-	s.updateCheckPending = false
-	return true
 }
 
 func (s *MonitorService) GetUpdateProgress() UpdateProgress {

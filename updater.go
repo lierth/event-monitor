@@ -20,7 +20,7 @@ import (
 
 const (
 	githubRepoSlug = "lierth/event-monitor"
-	fallbackAppVer = "0.3.0"
+	fallbackAppVer = "0.4.0"
 )
 
 type githubRelease struct {
